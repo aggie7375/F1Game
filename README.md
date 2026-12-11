@@ -2,20 +2,9 @@
 
 Run McLaren's two-car pit wall through a dry, 52-lap British Grand Prix. You control Lando Norris and Oscar Piastri against 20 engine-controlled cars. This is an unofficial strategy game with simulated results. It has no affiliation with Formula 1, the FIA, the teams or the drivers.
 
-## Run locally
+**[Play Silverstone on Vercel](https://f1game-xi.vercel.app/)**
 
-Use Git, Python 3.11–3.14 and a current Node.js with npm (tested with Python 3.14 and Node 26 on macOS). From a macOS or Linux terminal, run the following once.
-
-```sh
-git clone https://github.com/aggie7375/F1Game.git
-cd F1Game
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-npm ci
-npm start
-```
-
-Open [127.0.0.1:8000](http://127.0.0.1:8000). On subsequent runs, use `npm start` from F1Game. It builds the TypeScript client and serves the UI and Python API together on loopback. Stop with Ctrl+C. Installation needs internet access. Racing needs no API keys or external services.
+Vercel runs the pinned Python `f1sim2026.RaceEngine` from F1 Pitwall Lab. The browser shows its state and submits two driver orders each lap. No installation or API keys are required to play.
 
 ## Try the first race
 
@@ -39,16 +28,22 @@ The [hosted game](https://f1game-xi.vercel.app/) should show all 22 drivers. If 
 - The engine skips ordinary pit processing on the opening lap and on a red-flag standing restart. Calls are blocked then. The engine may retain the previous reported pace during a standing launch. Both selected pace orders are explicitly resent on every lap. Compound calls use the engine's fresh-first selection, which may return a used set. Special red-flag tire swaps are outside this milestone.
 - POST /api/races with an empty JSON object to start. For a snapshot, send the returned id, the completed lap count as lap and an array named history with one two-car order map per completed lap. Include driver_orders to advance once. A conflicting history length returns HTTP 409. Invalid orders return HTTP 422. The API accepts no client-provided engine state. Clients can replay different strategies independently from the same history.
 
-## Checks
+## Verification for contributors
+
+Use a current Node.js and Python 3.12 or newer. These commands test the Vercel deployment and compare it with an independent engine run. They do not start a game server.
 
 ```sh
+npm ci
+npm run build
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 .venv/bin/f1sim2026-demo --circuit Silverstone --seed 42 --wet-late
 npm test
 npx playwright install chromium --only-shell
 npm run test:browser
 ```
 
-The Python tests include contention, validation and a 52-step comparison with a separate engine instance. Playwright starts a separate local server on port 8097, clicks through a race, compares the rendered classification with a fresh engine replay and verifies the restart. A second test exercises HTTP 404 and a lost pit confirmation. To test an existing Vercel build, run `RACE_TEST_URL=https://f1game-xi.vercel.app npx playwright test`. Screenshots go under test-results/.
+The Python tests check duplicate requests, validation and parity with an uninterrupted engine run. Playwright opens the hosted site and captures the two orders from each lap. A separate Python process runs those orders directly through the pinned engine. The test compares the grid, all 52 race states and the rendered classification, then checks restart. A second test exercises HTTP 404 and a lost pit confirmation. Set `RACE_TEST_URL` to target a different accessible Vercel deployment. Screenshots go under test-results/.
 
 ## Credits
 

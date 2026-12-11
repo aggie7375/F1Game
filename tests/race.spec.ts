@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { expect, test } from '@playwright/test'
 import type { Session } from '../src/types'
 
@@ -6,7 +7,10 @@ test('two-car Silverstone race through classification and restart', async ({page
   page.on('pageerror', error=>errors.push(error.message))
   const start=page.waitForResponse(r=>r.url().endsWith('/api/races'))
   await page.goto('/')
-  const initial:Session=await (await start).json()
+  const gridResponse=await start
+  expect(gridResponse.status()).toBe(201)
+  const initial:Session=await gridResponse.json()
+  const hostedStates=[initial.state]
   const advance=page.locator('#advance')
   const nor=page.locator('[data-car=NOR]')
   const pia=page.locator('[data-car=PIA]')
@@ -34,6 +38,7 @@ test('two-car Silverstone race through classification and restart', async ({page
     const snapshot:Session=await response.json()
     expect(snapshot.state.lap).toBe(lap)
     expect(snapshot.id).toBe(initial.id)
+    hostedStates.push(snapshot.state)
     await expect(page.locator('.lap strong')).toHaveText(String(lap))
     return snapshot.state
   }
@@ -74,6 +79,13 @@ test('two-car Silverstone race through classification and restart', async ({page
   }
   const final:Session=await (await request.post('/api/races',{data:{id:initial.id,history,lap:52}})).json()
   expect(final.state.finished).toBe(true)
+  expect(final.state).toEqual(hostedStates[52])
+  // Compare every field of every Vercel response to a single continuous RaceEngine.
+  const reference=JSON.parse(execFileSync('.venv/bin/python', ['-m','tests.reference'], {
+    input:JSON.stringify(history), encoding:'utf8', maxBuffer:8*1024*1024
+  }))
+  expect(reference).toHaveLength(53)
+  hostedStates.forEach((state,lap)=>expect(state, 'engine parity at lap '+lap).toEqual(reference[lap]))
   const rows=await page.locator('.entry').evaluateAll(rows=>rows.map(r=>
     [r.children[0].textContent,r.children[1].textContent,r.children[2].textContent,r.children[5].textContent]))
   expect(rows).toEqual(final.state.cars.map(c=>[

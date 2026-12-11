@@ -6,7 +6,7 @@
 - [x] Two persistent pace orders, validated one-shot stops and duplicate protection
 - [x] Timing tower, schematic, driver cards, race feed, classification and restart
 - [x] Chromium gate through lap 52 plus direct engine comparison
-- [x] Shared Vercel and local Python endpoint with deterministic retries
+- [x] Vercel Python function with deterministic retries
 - [ ] Player feedback and explicit approval to move on
 
 Stop here. Address feedback within Milestone 1 and rerun the checks in README.md before committing and pushing fixes. Wait again for explicit approval.

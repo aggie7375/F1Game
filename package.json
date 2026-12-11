@@ -4,9 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "start": "npm run build && .venv/bin/python server.py",
     "test": ".venv/bin/python -m unittest discover -s tests -v",
-    "test:browser": "npm run build && playwright test"
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.1",

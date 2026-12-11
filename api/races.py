@@ -1,4 +1,4 @@
-"""One stateless Python function shared by Vercel and the local server."""
+"""Vercel function for Silverstone. F1 Pitwall Lab owns all race state."""
 import json
 import re
 from http.server import BaseHTTPRequestHandler
@@ -86,35 +86,31 @@ def simulate(body):
     return {"id": race_id, "state": state, "pit_closed": pit_closure(state)}
 
 
-def handle_post(request: BaseHTTPRequestHandler):
-    try:
-        if request.headers.get_content_type() != "application/json":
-            raise ValueError()
-        size = int(request.headers.get("Content-Length", "0"))
-        if not 0 < size <= 32_768:
-            raise ValueError()
-        body = json.loads(request.rfile.read(size))
-        if not isinstance(body, dict):
-            raise ValueError()
-    except (ValueError, RecursionError):
-        status, data = 400, {"error": "Expected a JSON order under 32 KiB."}
-    else:
-        try:
-            status, data = (200 if body else 201), simulate(body)
-        except StaleLap as exc:
-            status, data = 409, {"error": str(exc)}
-        except InvalidCall as exc:
-            status, data = 422, {"error": str(exc)}
-
-    encoded = json.dumps(data, allow_nan=False, separators=(",", ":")).encode()
-    request.send_response(status)
-    request.send_header("Content-Type", "application/json")
-    request.send_header("Cache-Control", "no-store")
-    request.send_header("Content-Length", str(len(encoded)))
-    request.end_headers()
-    request.wfile.write(encoded)
-
-
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        handle_post(self)
+        try:
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError()
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 32_768:
+                raise ValueError()
+            body = json.loads(self.rfile.read(size))
+            if not isinstance(body, dict):
+                raise ValueError()
+        except (ValueError, RecursionError):
+            status, data = 400, {"error": "Expected a JSON order under 32 KiB."}
+        else:
+            try:
+                status, data = (200 if body else 201), simulate(body)
+            except StaleLap as exc:
+                status, data = 409, {"error": str(exc)}
+            except InvalidCall as exc:
+                status, data = 422, {"error": str(exc)}
+
+        encoded = json.dumps(data, allow_nan=False, separators=(",", ":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
