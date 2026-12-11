@@ -1,7 +1,8 @@
 import './style.css'
 import type { Compound, Pace } from './types'
 import { center, driver, feed, feedItems, header, pitMenu, playbackControls, tower } from './views'
-import { placeField } from './circuit'
+import { LapMotion } from './motion'
+import { placeField, syncCard } from './circuit'
 import { fetchRace, Playback } from './playback'
 
 const game = document.querySelector('main')!
@@ -13,6 +14,7 @@ let history: {lap:number; items:ReturnType<typeof feedItems>}[] = []
 let gap = false
 let loading = false
 let frame = 0
+let motion:LapMotion
 let moveField: ((progress:number)=>void) | undefined
 let lastPaint = 0
 
@@ -20,14 +22,15 @@ function card(code:string) {
   return driver(race.session,race.session.state.cars.find(c=>c.driver_code===code)!,race.orders[code])
 }
 
-function render() {
+function render(incoming?:string[],finalStops=false) {
   const s = race.session.state
   game.innerHTML = header(s,race.phase==='grid')+`<div class="layout">
     ${tower(s,gap)}
-    <div class="middle">${center(s)}${feed(history)}</div>
+    <div class="middle">${center(s,finalStops)}${feed(history)}</div>
     <div class="team">${Object.keys(race.orders).map(card).join('')}<div id="controls">${playbackControls(race.phase,race.speed)}</div></div>
   </div>`
-  moveField = s.finished ? undefined : placeField(s)
+  motion = new LapMotion(s,incoming)
+  moveField = s.finished && !finalStops ? undefined : placeField(s,motion,reduced.matches)
   paint()
 }
 
@@ -56,7 +59,10 @@ function paint() {
   game.querySelector<HTMLElement>('.rail div')!.style.transform='scaleX('+race.progress+')'
   const s=race.session.state
   game.querySelector<HTMLElement>('.progress')!.style.width=100*(s.lap+race.progress)/s.total_laps+'%'
-  if(!reduced.matches) moveField?.(race.progress)
+  if(!reduced.matches) {
+    if(race.preview) motion.preview(race.preview,race.mapProgress)
+    moveField?.(race.mapProgress)
+  }
 }
 
 function refreshControls() {
@@ -64,25 +70,36 @@ function refreshControls() {
   paint()
 }
 
+// A last-lap call has no following race clock. Show the crossing before
+// switching the map to results, without requesting a fictitious extra lap.
+function showFinalStops() {
+  const start=performance.now()
+  const end=Math.min(1,motion.lastExit+.04)
+  const session=race.session
+  game.querySelector('#phase')!.textContent='Finish'
+  game.querySelector('.deadline')!.textContent='Final stops'
+  function finish(now:number){
+    if(race.session!==session || loading) return
+    const fraction=Math.max(0,Math.min(1,(now-start)/6000))
+    moveField?.(fraction*end)
+    if(fraction<1) requestAnimationFrame(finish)
+    else render()
+  }
+  requestAnimationFrame(finish)
+}
+
 function advanceClock() {
   const now=performance.now()
+  if(race.preview && !reduced.matches) motion.preview(race.preview,race.mapProgress)
   const previous=race.tick(now)
   if(previous){
     if(pit.open) pit.close()
     const s=race.session.state
     history.unshift({lap:s.lap,items:feedItems(s)})
     if(s.finished) gap=true
-    render()
-    if(!reduced.matches){
-      for(const row of document.querySelectorAll<HTMLElement>('.entry')){
-        const from=previous.state.cars.find(c=>c.driver_code===row.dataset.driver)!.position
-        const to=s.cars.find(c=>c.driver_code===row.dataset.driver)!.position
-        if(from===to) continue
-        const shift=Math.max(-3,Math.min(3,from-to))
-        row.animate([{transform:'translateY('+shift*100+'%)',opacity:.25},
-          {transform:'translateY(0)',opacity:1}],{duration:240,easing:'ease-out'})
-      }
-    }
+    const finalStops=s.finished && !reduced.matches && s.events_last_lap.some(e=>e.type==='PIT_STOP')
+    render(reduced.matches ? undefined : motion.outgoing,finalStops)
+    if(finalStops) showFinalStops()
     return true
   }
   if(race.locked && pit.open) pit.close()
@@ -140,6 +157,7 @@ async function reset() {
 
 function showCard(code:string) {
   game.querySelector(`[data-car="${code}"]`)!.outerHTML=card(code)
+  syncCard(code)
 }
 
 game.addEventListener('click',e=>{
@@ -159,6 +177,7 @@ game.addEventListener('click',e=>{
   if(btn.id==='gap'){
     gap=!gap
     game.querySelector('.tower')!.outerHTML=tower(race.session.state,gap)
+    paint()
     return
   }
   const code=btn.closest<HTMLElement>('[data-car]')?.dataset.car

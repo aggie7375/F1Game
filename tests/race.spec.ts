@@ -99,6 +99,43 @@ test('continuous Silverstone through classification and restart', async ({page,r
     const duration=(state.cars[0].cumulative_time_s-hostedStates.at(-1)!.cars[0].cumulative_time_s)*1000
     hostedStates.push(state)
     if(lap<52) pending=nextResponse(page)
+    if(lap===2){
+      // Inspect an actual side-by-side pass, not just the next lap's result.
+      for(let i=0;i<35;i++){
+        await elapse(page,260)
+        elapsed+=260*8
+        if(await page.locator('#markers .battle').count())break
+      }
+      const pair=await page.locator('#markers .battle').evaluateAll(els=>els.map(el=>el.getAttribute('data-code')))
+      expect(state.events_last_lap.some(e=>e.type==='OVERTAKE' && pair.includes(e.attacker!) && pair.includes(e.defender!))).toBe(true)
+      await page.screenshot({path:info.outputPath('pass.png')})
+    }
+    if(lap===3){
+      const marker=page.locator('#markers [data-code=PIA]')
+      const at=async (fraction:number)=>{
+        const ms=Math.round((duration*fraction-elapsed)/8)
+        await elapse(page,ms)
+        elapsed+=ms*8
+      }
+      await at(.19)
+      await expect(marker).toHaveAttribute('data-phase','in')
+      await at(.30)
+      await expect(marker).toHaveAttribute('data-phase','box')
+      const box=await marker.getAttribute('transform')
+      await expect(page.locator('[data-driver=PIA] .timing')).toHaveText('PIT')
+      await expect(pia.locator('.position')).toHaveText('P'+await marker.locator('.rank').textContent())
+      await page.screenshot({path:info.outputPath('pit.png')})
+      await at(.40)
+      expect(await marker.getAttribute('transform')).toBe(box)
+      await at(.52)
+      await expect(marker).toHaveAttribute('data-phase','out')
+      await at(.56)
+      await expect(marker).toHaveAttribute('data-phase','track')
+      await expect(marker.locator('.rank')).toHaveText(String(hostedStates[2].cars.find(c=>c.driver_code==='PIA')!.position))
+      await expect(pia).toContainText('Stop complete')
+      await expect(page.locator('.feed')).toContainText('PIA · Pit stop complete → Hard')
+      await page.screenshot({path:info.outputPath('exit.png')})
+    }
     // No lap button, just let the game cross the timing line at 8x.
     await elapse(page,Math.ceil((duration-elapsed)/8)+48)
     elapsed=0
@@ -112,9 +149,7 @@ test('continuous Silverstone through classification and restart', async ({page,r
       expect(b.pit_laps).toEqual([2])
       if(lap===2){
         expect(b).toMatchObject({compound:'HARD',tire_age_laps:0})
-        await expect(pia).toContainText('Stop complete')
-        await expect(page.locator('.feed')).toContainText('PIA · Pit stop complete → Hard')
-        await page.screenshot({path:info.outputPath('pit.png')})
+        await expect(pia).toContainText('Pit entry')
       }
       if(lap===3) expect(b.tire_age_laps).toBe(1)
     }
@@ -175,7 +210,7 @@ test('missing function and dropped stop response are recoverable', async ({page}
   await (await retry).finished()
   await elapse(page,110000)
   await expect(page.locator('.lap strong')).toHaveText('3')
-  await expect(pia).toContainText('Stop complete')
+  await expect(pia).toContainText('Pit entry')
   await expect(pia.locator('.stats > div').last().locator('b')).toHaveText('1')
 })
 
@@ -211,7 +246,7 @@ test('late pit order wins over the buffered result and cannot spill into the nex
   const third=await next
   expect(third.request().postDataJSON().driver_orders.PIA.pit_this_lap).toBe(false)
   await expect(page.locator('.lap strong')).toHaveText('3')
-  await expect(pia).toContainText('Stop complete')
+  await expect(pia).toContainText('Pit entry')
   await pia.locator('[data-box]').click()
   await third.finished()
   await elapse(page,150000)

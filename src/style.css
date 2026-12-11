@@ -62,7 +62,7 @@ h2 .icon {color:var(--red);width:.9em;height:.9em;stroke-width:2.4}
 .row>:nth-child(3) {text-align:right;padding-right:.5vw}
 .columns {background:#1c2028;font-size:max(9px,.72em);height:3.2vh;min-height:23px}
 .field {display:grid;grid-template-rows:repeat(22,1fr);flex:1;min-height:0;padding-bottom:.4vh}
-.entry {border-bottom:1px solid #242832;font-size:1.01em}
+.entry {order:99;border-bottom:1px solid #242832;font-size:1.01em}
 .entry:last-child {border:0}
 .entry:hover {background:#262b34}
 .entry b {font-weight:660}
@@ -168,7 +168,7 @@ dialog p {color:#c2c9d5;font-size:14px;line-height:1.5}
   .weather {font-size:11px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .message:first-child,#markers {animation:reveal .23s ease-out}
+  .message:first-child {animation:reveal .23s ease-out}
   @keyframes reveal {from{opacity:.62}to{opacity:1}}
 }
 main:not(:has(header)) {min-height:100dvh;display:grid;place-items:center}
@@ -193,3 +193,12 @@ main > #playback {padding:.6em 2em}
 .pit-toggle:hover {background:#4b5362}
 #lap-time {font-weight:740;font-size:1.1em}
 .lap-meter .deadline {min-width:11em;text-align:right}
+#markers .ring {stroke:transparent}
+#markers .battle .ring {stroke:var(--color)}
+#markers [data-phase="box"] .ring {stroke:white;stroke-dasharray:5 3}
+#markers [data-phase="in"] .ring,#markers [data-phase="out"] .ring {stroke:#ffcc65}
+#action {color:#ffcc65;text-transform:uppercase;letter-spacing:.05em;font-size:1.04em}
+.entry.in-lane .timing {color:#ffcf66;font-weight:830}
+.entry.passing {background-color:#45de9d20}
+.hint .servicing {color:#ffcc65}
+.hint .servicing .icon {display:none}

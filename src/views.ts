@@ -53,15 +53,15 @@ export function tower(s:State, gap:boolean) {
     }).join('')}</div></section>`
 }
 
-export function center(s:State) {
-  return s.finished ? `<section class="results panel">
+export function center(s:State,finalStops=false) {
+  return s.finished && !finalStops ? `<section class="results panel">
     <h2>${icon(Trophy)}British Grand Prix • Results</h2>
     <div class="podium">${s.cars.slice(0,3).map(c=>`<div style="--team:${colors[c.team]}"><small>P${c.position}</small><b>${c.driver_code}</b>${c.team}</div>`).join('')}</div>
     <div class="summary">${s.cars.filter(c=>c.team===s.player_team).map(c=>`<p><b>${c.driver_code}</b>${c.status==='DSQ_TIRE_RULE'?'Disqualified · tire rule':c.status==='DNF'?'Retired':'P'+c.position+' · '+c.points+' pts'}</p>`).join('')}</div>
   </section>` : `<section class="map panel">
     <div class="heading"><h2>${icon(MapPin)}Silverstone Circuit</h2><span>5.891 km <i>/</i> 18 turns</span></div>
     <div class="map-body">${mapMarkup()}</div>
-    <div class="legend"><b>McLaren</b><span title="Equal spacing by last confirmed order. Movement follows the lap clock.">${icon(Info)} Schematic • No live telemetry</span></div>
+    <div class="legend"><b>McLaren</b><strong id="action"></strong><span title="Engine order with schematic pass and pit timing.">${icon(Info)} Schematic • No live telemetry</span></div>
     <div class="lap-meter"><small id="phase"></small><b id="lap-time" title="Elapsed lap time at the selected speed"></b><div class="rail"><div></div></div><span class="deadline"></span></div>
   </section>`
 }
@@ -91,7 +91,7 @@ export function driver(session:Session,c:Car,order:Order) {
       </div>
       <div class="pit-controls">
         <div class="hint ${s.total_laps-s.lap<=6&&player.needs_second_dry_compound?'warn':''}">
-          <span class="${pitted?'success':''}">${pitted?icon(CircleCheck):''}${status}</span>
+          <span class="${pitted&&!order.pit_this_lap?'success':''}">${pitted&&!order.pit_this_lap?icon(CircleCheck):''}${status}</span>
           <span>${c.pending_penalty_s?'+'+c.pending_penalty_s+'s penalty · ':''}${pit_closed || (order.pit_this_lap?'Pit at end of lap '+(s.lap+1):reminder)}</span>
         </div>
         ${order.pit_this_lap?`<div class="queued"><button data-box>${tire(order.next_compound!)}Box · ${title(order.next_compound!)}</button><button data-cancel>Stay out</button></div>`:
@@ -125,7 +125,7 @@ export function pitMenu(s:State,code:string) {
     <button class="close">Cancel</button>`
 }
 
-type Item = [IconNode,string,string]
+type Item = [IconNode,string,string,string?]
 export function feedItems(s:State): Item[] {
   if(!s.lap) return [
     [Flag,'Grid set. Start the race when ready. Space pauses the clock.','green'],
@@ -137,7 +137,7 @@ export function feedItems(s:State): Item[] {
     const d=e.driver_code
     const own=s.player_drivers.some(p=>p.driver_code===d)
     const event:Record<string,Item> = {
-      PIT_STOP:[ParkingCircle,`${d} · Pit stop complete → ${e.new_compound && title(e.new_compound)}`,own?'orange':''],
+      PIT_STOP:[ParkingCircle,`${d} · Pit stop complete → ${e.new_compound && title(e.new_compound)}`,own?'orange':'',d],
       PIT_DENIED_NO_TIRE:[CircleAlert,`${d} · Stop denied, no tire available`,'red'],
       RETIREMENT:[CircleAlert,`${d} retired · ${e.reason}`,'red'],
       DSQ_TIRE_LEGALITY:[CircleAlert,`${d} disqualified · Tire rule`,'red'],
@@ -161,6 +161,6 @@ export function feedItems(s:State): Item[] {
 
 export function feed(laps: {lap:number;items:Item[]}[]) {
   return `<section class="feed panel"><div class="heading"><h2>${icon(Activity)}Race feed</h2></div>
-    <div class="messages" tabindex="0">${laps.flatMap(({lap,items})=>items.map(([node,text,color])=>
-    `<div class="message ${color}"><small>${lap?'L'+lap:'Grid'}</small>${icon(node)}<span>${text}</span></div>`)).join('')}</div></section>`
+    <div class="messages" tabindex="0">${laps.flatMap(({lap,items})=>items.map(([node,text,color,stop])=>
+    `<div class="message ${color}"><small>${lap?'L'+lap:'Grid'}</small>${icon(node)}<span ${stop?'data-stop="'+stop+'-'+lap+'"':''}>${text}</span></div>`)).join('')}</div></section>`
 }

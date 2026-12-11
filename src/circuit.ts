@@ -1,3 +1,4 @@
+import { entry, LapMotion } from './motion'
 import { colors, type State } from './types'
 
 // Original schematic. The timing line is the start of the path, followed by Abbey.
@@ -22,6 +23,7 @@ const grounds = `
   <pattern id="checker" width="10" height="10" patternUnits="userSpaceOnUse">
     <path fill="#fff" d="M0 0h5v5H0zM5 5h5v5H5z"/>
   </pattern>
+  <path id="pitlane" d="M625.7 361.92 Q606 374 585 349 L464 263 Q438 246 415.34 283.61"/>
   <path id="course" d="${track}"/>
 </defs>
 <rect x="-500" y="-500" width="1840" height="1460" fill="url(#grid)"/>
@@ -38,7 +40,7 @@ const grounds = `
   <use href="#course" stroke-width="46" stroke="#13171e"/>
   <use href="#course" stroke-width="29" opacity=".12"/>
   <use href="#course" stroke-width="25" stroke="#242a33"/>
-  <path stroke-width="5" stroke="#7d8897" opacity=".62" d="M611 365L586 373 459 290 423 244"/>
+
   <path stroke-width="14" opacity=".58" stroke="url(#hatch)" d="M429 338L546 416M482 272L589 343M461 267L582 348 M137 44L269 36 M520 91L627 139 M71 128L86 194M45 238L51 299M715 356L770 319 M234 252L321 169"/>
 </g>
 <g fill="#8192aa" opacity=".14">
@@ -48,6 +50,17 @@ const grounds = `
 <use href="#course" fill="none" stroke="#080a10" stroke-width="18"/>
 <use href="#course" fill="none" stroke="#6a7383" stroke-width="13"/>
 <use href="#course" fill="none" stroke="#e0e5ef" stroke-width="9"/>
+<g fill="none" stroke-linecap="round">
+  <use href="#pitlane" stroke="#0b0e15" stroke-width="17"/>
+  <use href="#pitlane" stroke="#949eac" stroke-width="12"/>
+  <use href="#pitlane" stroke="#35404c" stroke-width="8"/>
+  <use href="#pitlane" stroke="#cfd6e2" stroke-width="2" stroke-dasharray="5 7"/>
+</g>
+<g transform="translate(509 259) rotate(35)">
+  <path fill="#49525f" d="M-10 8H90V26H-10Z"/>
+  <path d="M-10 17H90" stroke="#1d232e" stroke-width="15" stroke-dasharray="11 3"/>
+  <text fill="#c1cad9" font-size="13" font-weight="800" letter-spacing="2">PIT LANE</text>
+</g>
 <g transform="translate(501 343) rotate(33)">
   <rect width="15" height="28" fill="#050608"/><rect width="15" height="28" fill="url(#checker)"/>
 </g>
@@ -62,62 +75,154 @@ export function mapMarkup() {
   return `<svg class="circuit" viewBox="0 0 840 470" role="img" aria-label="Silverstone running order, schematic spacing">${grounds}<g id="markers"></g></svg>`
 }
 
-// One evenly spaced slot per active car. The slots illustrate the lap clock,
-// never estimated position changes or gaps. Only the engine changes the order.
-let route:DOMPoint[] | undefined
-export function placeField(state:State) {
-  const path=document.querySelector<SVGPathElement>('#course')!
+function sample(path:SVGPathElement,count:number) {
   const length=path.getTotalLength()
-  const samples=route ??= Array.from({length:1200},(_,i)=>path.getPointAtLength(length*i/1200))
-  const cars=state.cars.filter(c=>c.status==='RUNNING')
+  const points=Array.from({length:count+1},(_,i)=>path.getPointAtLength(length*i/count))
+  return (fraction:number,side=0)=>{
+    const t=fraction*count
+    const i=Math.min(count-1,Math.floor(t))
+    const a=points[i],b=points[i+1]
+    const dx=b.x-a.x, dy=b.y-a.y
+    const normal=side/(Math.hypot(dx,dy)||1)
+    return {x:a.x+dx*(t-i)-normal*dy,y:a.y+dy*(t-i)+normal*dx}
+  }
+}
+
+let trackPoint:ReturnType<typeof sample>, pitPoint:ReturnType<typeof sample>
+export function syncCard(code:string){
+  const marker=document.querySelector(`#markers [data-code="${code}"]`)
+  const card=document.querySelector(`[data-car="${code}"]`)
+  if(!marker || !card) return
+  card.querySelector('.position')!.textContent='P'+marker.querySelector('.rank')!.textContent
+  const status=marker.getAttribute('data-stop')
+  const confirmation=card.querySelector<HTMLElement>('.hint .success')
+  if(confirmation && status){
+    confirmation.lastChild!.textContent=status
+    confirmation.classList.toggle('servicing',status!=='Stop complete')
+  }
+}
+
+export function placeField(state:State, motion:LapMotion, staticView:boolean) {
+  trackPoint ??= sample(document.querySelector<SVGPathElement>('#course')!,1600)
+  pitPoint ??= sample(document.querySelector<SVGPathElement>('#pitlane')!,160)
+  const cars=state.cars.filter(c=>c.status==='RUNNING'||(state.finished && c.status!=='DNF'))
   const markers=document.querySelector('#markers')!
   markers.innerHTML=cars.map(c=>{
     const color=colors[c.team]
     const own=c.team===state.player_team
-    const tag=own?`<path stroke="${color}" stroke-width="3"/>
-      <g><rect x="-34" y="-16" width="68" height="32" rx="5" fill="${color}" stroke="#12141b" stroke-width="2"/>
-      <text y="7" font-size="20" font-weight="900" fill="#101116">${c.driver_code}</text></g>`:''
-    return `<g text-anchor="middle"><title>P${c.position} · ${c.driver_code} · ${c.team}</title>
-      ${tag}<circle r="${own?17:13.5}" fill="${color}" stroke="${own?'white':'#101218'}" stroke-width="${own?3:3.5}"/>
-      <text y="5.7" fill="#06080d" font-weight="850" font-size="15">${c.position}</text></g>`
+    return `<g data-code="${c.driver_code}" text-anchor="middle" style="--color:${color}">
+      <title></title>
+      <path stroke="${color}" stroke-width="3"/>
+      <g class="tag"><rect x="-34" y="-16" width="68" height="32" rx="5" fill="${color}" stroke="#12141b" stroke-width="2"/>
+      <text y="7" font-size="20" font-weight="900" fill="#101116">${c.driver_code}</text></g>
+      <circle class="ring" r="21" fill="none" stroke-width="3"/>
+      <circle r="${own?17:13.5}" fill="${color}" stroke="${own?'white':'#101218'}" stroke-width="${own?3:3.5}"/>
+      <text class="rank" y="5.7" fill="#06080d" font-weight="850" font-size="15"></text></g>`
   }).join('')
-  const nodes=Array.from(markers.children,el=>({
-    el,tag:el.querySelector('g'),line:el.querySelector('path'),offset:[0,49]
-  }))
+  const nodes=new Map(Array.from(markers.children,(el,i)=>[cars[i].driver_code,{
+    el,tag:el.querySelector<SVGGElement>('.tag')!,line:el.querySelector('path')!,offset:[0,49],
+    rank:el.querySelector('.rank')!,title:el.querySelector('title')!,car:cars[i]
+  }]))
   const names=Array.from(document.querySelectorAll<SVGTextElement>('#landmarks text'),el=>{
     const box=el.getBBox()
     const center=new DOMPoint(box.x+box.width/2,box.y+box.height/2)
     return {el, pos:center.matrixTransform(el.transform.baseVal.consolidate()?.matrix),width:box.width}
   })
+  const message=document.querySelector<HTMLElement>('#action')!
+  let lastAction='',until=0,previousOrder='',rejoinUntil=0
+  const stops=new Map(state.events_last_lap.filter(e=>e.type==='PIT_STOP').map(e=>[
+    e.driver_code!, document.querySelector<HTMLElement>(`[data-stop="${e.driver_code}-${state.lap}"]`)
+  ]))
+  let tower:Element|null=null
+  const team=new Set(state.player_drivers.map(d=>d.driver_code))
   function move(progress:number){
-    const slots=cars.map((_,i)=>{
-      const t=((progress+1-i/cars.length)%1)*samples.length
-      const a=samples[Math.floor(t)], b=samples[(Math.floor(t)+1)%samples.length]
-      const f=t%1
-      return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f}
+    const frames=motion.frame(progress)
+    const inLane=frames.filter(f=>f.phase)
+    // Stagger the main queue when the safety car bunches it beside the pits.
+    const road=frames.filter(f=>f.lane===undefined)
+    const slots=frames.map(f=>{
+      if(f.lane!==undefined) return pitPoint(f.lane)
+      let side=f.side
+      if(inLane.length){
+        const i=road.indexOf(f)
+        const gap=Math.min((road[i-1]?.distance??Infinity)-f.distance,f.distance-(road[i+1]?.distance??-Infinity))
+        const spread=Math.min(1,Math.max(0,(.016-gap)/.009))
+        side+=spread*(i%2?13:-13)
+      }
+      return trackPoint((entry+f.distance)%1,side)
     })
     const labels:{x:number;y:number}[]=[]
-    nodes.forEach((node,i)=>{
+    const pass=frames.find(f=>f.pass && (team.has(f.pass.back)||team.has(f.pass.front)))?.pass
+      ?? frames.find(f=>f.pass)?.pass
+    const order=frames.map(f=>f.code+(f.phase??(stops.has(f.code)&&f.distance<0?'queued':''))+(f.pass?'A':'')).join(',')
+    const currentTower=document.querySelector('.tower')
+    const update=order!==previousOrder || tower!==currentTower
+    tower=currentTower
+    previousOrder=order
+    let rejoin=''
+    frames.forEach((f,i)=>{
+      const {code,rank,phase}=f
+      const node=nodes.get(code)!
       const {x,y}=slots[i]
       node.el.setAttribute('transform',`translate(${x} ${y})`)
-      if(!node.tag) return
-      const candidates=[node.offset,[0,49],[0,-49],[67,0],[-67,0],[54,-43],[-54,43],[54,43],[-54,-43]]
+      const previous=node.el.getAttribute('data-phase')
+      if(previous && previous!=='track' && !phase) rejoin=`${code} rejoins P${rank}`
+      if(previous!==(phase??'track'))node.el.setAttribute('data-phase',phase??'track')
+      if(update){
+        node.rank.textContent=String(rank)
+        node.title.textContent=`P${rank} · ${code} · ${node.car.team}`
+        node.el.classList.toggle('battle',!!f.pass)
+        const row=tower!.querySelector<HTMLElement>(`[data-driver="${code}"]`)!
+        row.style.order=String(rank)
+        row.querySelector('b')!.textContent=String(rank)
+        row.classList.toggle('in-lane',!!phase)
+        const stop=stops.get(code)
+        if(stop){
+          const status=phase==='box'?'In pit box':phase==='out'?'Pit exit':'Pit entry'
+          const pending=!!phase || f.distance<0
+          stop.dataset.confirmation ??= stop.textContent!
+          stop.textContent=pending?code+' · '+status:stop.dataset.confirmation
+          node.el.setAttribute('data-stop',pending?status:'Stop complete')
+        }
+        if(team.has(code)) syncCard(code)
+        row.classList.toggle('passing',f.pass?.back===code)
+        const timing=row.querySelector<HTMLElement>('.timing')!
+        timing.dataset.official ??= timing.textContent!
+        const sameAhead=!i || frames[i-1].code===state.cars[i-1].driver_code
+        timing.textContent=phase?'PIT':rank===node.car.position && sameAhead ? timing.dataset.official : '—'
+      }
+      const show=team.has(code)||!!phase||f.pass?.back===code
+      node.line.style.display=node.tag.style.display=show?'':'none'
+      if(!show)return
+      const candidates=[node.offset,[0,49],[0,-49],[67,0],[-67,0],[54,-43],[-54,43],[54,43],[-54,-43],
+        [0,-78],[0,78],[-84,48],[84,-48],[84,48],[-84,-48],[0,-110],[0,110],[100,-78],[-100,78]]
       const [dx,dy]=node.offset=candidates.find(([a,b])=>{
-        const tx=x+a, ty=y+b
+        const tx=x+a,ty=y+b
         return tx>42 && tx<798 && ty>19 && ty<451 &&
           slots.every(p=>Math.abs(tx-p.x)>53 || Math.abs(ty-p.y)>32) &&
-          labels.every(p=>Math.abs(tx-p.x)>85 || Math.abs(ty-p.y)>38)
+          labels.every(p=>Math.abs(tx-p.x)>78 || Math.abs(ty-p.y)>38)
       }) ?? candidates[0]
       labels.push({x:x+dx,y:y+dy})
       node.tag.setAttribute('transform',`translate(${dx} ${dy})`)
-      node.line!.setAttribute('d',`M0 0L${dx} ${dy}`)
+      node.line.setAttribute('d',`M0 0L${dx} ${dy}`)
     })
+    const focus=inLane.find(f=>team.has(f.code))??inLane.find(f=>f.phase==='box')??inLane[0]
+    if(rejoin){
+      lastAction=rejoin
+      until=rejoinUntil=progress+.055
+    }else if(progress>=rejoinUntil && (focus || pass)){
+      lastAction=focus?`${focus.code} · ${focus.phase==='in'?'Pit entry':focus.phase==='box'?'Pit stop':'Pit exit'}`
+        : `${pass!.back} ${frames.findIndex(f=>f.code===pass!.back)<frames.findIndex(f=>f.code===pass!.front)?'passes':'challenges'} ${pass!.front}`
+      until=progress+.036
+    }
+    const action=progress<until?lastAction:''
+    if(message.textContent!==action)message.textContent=action
     for(const {pos,width,el} of names){
       const covered=labels.some(p=>Math.abs(p.x-pos.x)<width/2+40 && Math.abs(p.y-pos.y)<35)
         || slots.some(p=>Math.abs(p.x-pos.x)<width/2+18 && Math.abs(p.y-pos.y)<25)
       el.style.visibility=covered?'hidden':'visible'
     }
   }
-  move(0)
+  move(staticView?1:0)
   return move
 }

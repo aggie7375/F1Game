@@ -38,6 +38,15 @@ export class Playback {
     }
   }
 
+  get preview() { return this.next?.result.state }
+  // Preserve the position already shown if revised orders change the duration.
+  private anchor = { time:0, fraction:0 }
+  get mapProgress() {
+    if(!this.duration || this.locked) return this.progress
+    const {time,fraction}=this.anchor
+    return fraction+(1-fraction)*(this.elapsed-time)/(this.duration-time)
+  }
+
   get progress() { return this.duration ? Math.min(1,this.elapsed/this.duration) : 0 }
   get locked() { return this.progress===1 || this.phase==='finished' }
 
@@ -74,7 +83,10 @@ export class Playback {
       }
       this.next={result,orders}
       // Once the deadline passes, wait for the last edit without reopening calls.
-      if(!this.locked) this.duration=seconds
+      if(!this.locked) {
+        if(this.duration) this.anchor={time:this.elapsed,fraction:this.mapProgress}
+        this.duration=seconds
+      }
       if(this.phase==='paused') this.paint()
     } catch(error) {
       if(request.signal.aborted) return
@@ -103,6 +115,7 @@ export class Playback {
     }
     this.elapsed=0
     this.duration=0
+    this.anchor={time:0,fraction:0}
     if(this.session.state.finished) this.phase='finished'
     else void this.prepare()
     return previous
