@@ -172,3 +172,6 @@ dialog p {color:#c2c9d5;font-size:14px;line-height:1.5}
   .message:first-child,#markers {animation:reveal .23s ease-out}
   @keyframes reveal {from{opacity:.62}to{opacity:1}}
 }
+main:not(:has(header)) {min-height:100dvh;display:grid;place-items:center}
+main > #advance {padding:.6em 2em}
+[aria-busy] #advance {filter:brightness(.76)}

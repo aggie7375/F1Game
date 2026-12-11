@@ -9,4 +9,4 @@ typing-extensions==4.16.0
 typing-inspection==0.4.5
 PyYAML==6.0.4
 
-f1sim2026 @ git+https://github.com/aggie7375/f1-pitwall-lab.git@c47044d2d074f42adc354ad029b70affc3160e61
+f1sim2026 @ https://github.com/aggie7375/f1-pitwall-lab/archive/c47044d2d074f42adc354ad029b70affc3160e61.tar.gz

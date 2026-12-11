@@ -26,12 +26,18 @@ Open [127.0.0.1:8000](http://127.0.0.1:8000). On subsequent runs, use `npm start
 
 Click **Interval** to switch between the car ahead and the leader. Tire badges show the compound initial and Age counts laps on that set. The tower's pace arrows show engine-reported Push, Balanced (dash) or Conserve. The cards show orders for the next lap. Push trades wear and mistake risk for speed. Conserve does the reverse. For a dry strategy use at least two different slick compounds per car to avoid a tire-rule disqualification. The engine checks legality at the finish.
 
+## Vercel
+
+Use the repository root with Vite. The included vercel.json builds dist with npm run build. Vercel runs [api/races.py](api/races.py) as a [file-based Python function](https://vercel.com/docs/functions/runtimes/python/api-directory) on the same origin. Python 3.12 and the engine archive are pinned. No database, separate backend, environment variables or API keys are required. Do not deploy only the dist directory or rewrite /api/* to index.html.
+
+The [hosted game](https://f1game-xi.vercel.app/) should show all 22 drivers. If a lap request fails, retry in the same tab to keep your queued calls. A missing function shows the HTTP status. A successful POST to /api/races with an empty JSON object returns HTTP 201 with the grid.
+
 ## Scope and engine behavior
 
-- Each page load and restart creates a separate in-memory RaceEngine with the same custom 22-car grid and seed 2026. Refresh starts over. The local server retains the most recent 64 sessions.
+- Each tab keeps its race ID and confirmed order history in memory. Refresh or restart begins a new race with the same custom 22-car grid and seed 2026. Every request replays the orders in the real engine, up to 52 laps. This makes retries deterministic even when Vercel routes them to a different instance.
 - The engine supplies results, race control, timing, AI, compounds, tire age and available sets. The map spaces running cars by rank, with the leader nearest the line. It shows neither physical gaps nor live telemetry. The feed highlights selected events.
 - The engine skips ordinary pit processing on the opening lap and on a red-flag standing restart. Calls are blocked then. The engine may retain the previous reported pace during a standing launch. Both selected pace orders are explicitly resent on every lap. Compound calls use the engine's fresh-first selection, which may return a used set. Special red-flag tire swaps are outside this milestone.
-- POST /api/races with an empty JSON object to create a session. GET /api/races/{id} returns an engine snapshot. POST /api/races/{id}/advance takes the current completed lap and both driver_orders. Each session serializes steps. An old lap returns HTTP 409 with current state and invalid calls return HTTP 422 before stepping.
+- POST /api/races with an empty JSON object to start. For a snapshot, send the returned id, the completed lap count as lap and an array named history with one two-car order map per completed lap. Include driver_orders to advance once. A conflicting history length returns HTTP 409. Invalid orders return HTTP 422. The API accepts no client-provided engine state. Clients can replay different strategies independently from the same history.
 
 ## Checks
 
@@ -42,7 +48,7 @@ npx playwright install chromium --only-shell
 npm run test:browser
 ```
 
-The Python tests include contention, validation and a 52-step comparison with a separate engine instance. Playwright starts a separate local server on port 8097, clicks through a race, compares the rendered classification with a fresh GET and verifies the restart. Screenshots go under test-results/.
+The Python tests include contention, validation and a 52-step comparison with a separate engine instance. Playwright starts a separate local server on port 8097, clicks through a race, compares the rendered classification with a fresh engine replay and verifies the restart. A second test exercises HTTP 404 and a lost pit confirmation. To test an existing Vercel build, run `RACE_TEST_URL=https://f1game-xi.vercel.app npx playwright test`. Screenshots go under test-results/.
 
 ## Credits
 

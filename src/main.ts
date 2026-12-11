@@ -8,6 +8,7 @@ const pit = document.querySelector('dialog')!
 const alert = document.querySelector<HTMLElement>('#alert')!
 let session: Session
 let orders: Record<string,Order> = {}
+let confirmed: Record<string,Order>[] = []
 let history: {lap:number; items:ReturnType<typeof feedItems>}[] = []
 let gap = false
 let busy = false
@@ -31,8 +32,12 @@ function accept(next:Session, reset:boolean) {
   session = next
   if(reset) {
     orders={}
+    confirmed=[]
     gap=false
     history=[]
+  } else {
+    // Only accepted laps enter the replay log. Snapshot before clearing pit calls.
+    confirmed.push(structuredClone(orders))
   }
   const s = next.state
   // Keep pace through standing starts even when the engine doesn't echo it.
@@ -61,18 +66,33 @@ async function step() {
   game.setAttribute('aria-busy','true')
   alert.textContent=''
   const reset = !session || session.state.finished
+  const button = document.querySelector<HTMLButtonElement>('#advance')
+  if (button) button.disabled=true
   try {
-    const response = await fetch(reset?'/api/races':'/api/races/'+session.id+'/advance',{
+    const response = await fetch('/api/races',{
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(reset?{}:{lap:session.state.lap,driver_orders:orders})
+      signal: AbortSignal.timeout(30000),
+      body: JSON.stringify(reset?{}:{
+        id:session.id, lap:session.state.lap, history:confirmed, driver_orders:orders
+      })
     })
+    if (!response.headers.get('content-type')?.includes('application/json')) {
+      throw new Error(`Race API unavailable (HTTP ${response.status}). Check the Python function at /api/races.`)
+    }
     const data = await response.json()
-    if (response.ok || response.status===409) accept(data, reset)
-    if(!response.ok) alert.textContent = data.error
-  } catch {
-    alert.textContent='Connection lost. Retry to sync the lap, or reload to restart.'
+    if (!response.ok) throw new Error(data.error || `Race API error (HTTP ${response.status}).`)
+    const expectedLap = reset ? 0 : session.state.lap+1
+    if (!data.id || (!reset && data.id!==session.id) || data.state?.lap!==expectedLap) {
+      throw new Error('Unexpected race response. Retry the lap.')
+    }
+    accept(data, reset)
+  } catch (error) {
+    alert.textContent = error instanceof TypeError || error instanceof DOMException
+      ? (session?'Race API unreachable. Your orders are still queued. Retry the lap.':'Race API unreachable. Check your connection and retry.')
+      : error instanceof Error ? error.message : 'Race request failed. Please retry.'
     if(!session) game.innerHTML='<button id="advance">Retry</button>'
   } finally {
+    if(button) button.disabled=false
     game.removeAttribute('aria-busy')
     busy=false
   }
