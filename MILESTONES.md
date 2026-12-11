@@ -7,6 +7,7 @@
 - [x] Timing tower, schematic, driver cards, race feed, classification and restart
 - [x] Chromium gate through lap 52 plus direct engine comparison
 - [x] Vercel Python function with deterministic retries
+- [x] Continuous playback, pause, 1× / 2× / 4× / 8× speeds and mid-lap order deadlines
 - [ ] Player feedback and explicit approval to move on
 
 Stop here. Address feedback within Milestone 1 and rerun the checks in README.md before committing and pushing fixes. Wait again for explicit approval.

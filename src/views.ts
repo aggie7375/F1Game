@@ -1,5 +1,6 @@
+import { speeds, type Phase } from './playback'
 import {
-  Activity, ArrowRightLeft, ChevronDown, ChevronRight, ChevronsRight, ChevronUp,
+  Activity, ArrowRightLeft, ChevronDown, ChevronRight, Play, Pause, ChevronUp,
   CircleAlert, CircleCheck, Flag, Gauge, Info, Layers, LockKeyhole, MapPin, Minus,
   ParkingCircle, Radio, RotateCcw, Sun, Thermometer, Trophy, type IconNode
 } from 'lucide'
@@ -21,12 +22,12 @@ const clock = (s:number|null) => s == null ? '—' : Math.floor(s/60)+':'+(s%60)
 const tire = (compound:Compound) => `<span class="tire ${compound}" title="${title(compound)}">${compound[0]}</span>`
 const flags:Record<string,string> = {GREEN:'Green flag', SC:'Safety car', VSC:'Virtual safety car', RED_FLAG:'Red flag'}
 const paceIcons = {CONSERVE:ChevronDown,BALANCED:Minus,PUSH:ChevronUp}
-export function header(s:State) {
+export function header(s:State, grid:boolean) {
   return `<header>
     <div class="brand"><i></i>F1GAME</div>
     <div class="venue">${flag}<div><b>British Grand Prix</b><small>Quick Race &nbsp; / &nbsp; ${s.circuit}</small></div></div>
-    <div class="lap"><span>Lap</span> <strong>${s.lap}</strong><em>/ ${s.total_laps}</em></div>
-    <div class="status ${s.finished?'done':s.track_status}">${icon(Flag)}${s.finished?'Chequered flag':flags[s.track_status]}</div>
+    <div class="lap"><span>Lap</span> <strong>${Math.min(s.lap+1,s.total_laps)}</strong><em>/ ${s.total_laps}</em></div>
+    <div class="status ${s.finished?'done':s.track_status}">${icon(Flag)}${grid?'On grid':s.finished?'Chequered flag':flags[s.track_status]}</div>
     <div class="weather">${icon(Sun)}${title(s.weather.wetness)} <span>Air</span>${s.weather.air_temp_c}°C ${icon(Thermometer)}<span>Track</span>${s.weather.track_temp_c}°C</div>
     <div class="progress" style="width:${100*s.lap/s.total_laps}%"></div>
   </header>`
@@ -60,7 +61,8 @@ export function center(s:State) {
   </section>` : `<section class="map panel">
     <div class="heading"><h2>${icon(MapPin)}Silverstone Circuit</h2><span>5.891 km <i>/</i> 18 turns</span></div>
     <div class="map-body">${mapMarkup()}</div>
-    <div class="legend"><b>McLaren</b><span title="Dots show running order at equal spacing, not telemetry.">${icon(Info)} Schematic • Race order</span></div>
+    <div class="legend"><b>McLaren</b><span title="Equal spacing by last confirmed order. Movement follows the lap clock.">${icon(Info)} Schematic • No live telemetry</span></div>
+    <div class="lap-meter"><small id="phase"></small><b id="lap-time" title="Elapsed lap time at the selected speed"></b><div class="rail"><div></div></div><span class="deadline"></span></div>
   </section>`
 }
 
@@ -98,14 +100,20 @@ export function driver(session:Session,c:Car,order:Order) {
     </div></section>`
 }
 
-export function advance(finished:boolean) {
-  return `<button id="advance">${icon(finished?RotateCcw:ChevronsRight)}${finished?'Restart race':'Advance lap<kbd>Space</kbd>'}</button>`
+export function playbackControls(phase:Phase, speed:number) {
+  if(phase==='finished') return `<button id="playback">${icon(RotateCcw)}Restart race</button>`
+  const label = {grid:'Start race', running:'Pause', paused:'Resume', retry:'Retry'}[phase]
+  return `<div class="transport">
+    <button id="playback" title="${label} (Space)">${icon(phase==='running'?Pause:Play)}${label}</button>
+    <div class="speeds" role="group" aria-label="Race speed">${speeds.map(n=>`<button data-speed="${n}" aria-pressed="${n===speed}">${n}×</button>`).join('')}</div>
+  </div>`
 }
 
 export function pitMenu(s:State,code:string) {
   const driver = s.player_drivers.find(c=>c.driver_code===code)!
   const car = s.cars.find(c=>c.driver_code===code)!
   return `<div class="heading"><h2>${icon(ParkingCircle)}${code} · Box this lap</h2><span>Lap ${s.lap+1}</span></div>
+    <div class="pit-clock"><span class="deadline"></span><button class="pit-toggle"></button></div>
     <p>Choose the next compound for ${code}. The crew will fit the freshest available set at the end of lap ${s.lap+1}.</p>
     ${compounds.map(comp=>{
       const sets = driver.available_tire_sets.filter(t=>t.compound===comp)
@@ -120,7 +128,7 @@ export function pitMenu(s:State,code:string) {
 type Item = [IconNode,string,string]
 export function feedItems(s:State): Item[] {
   if(!s.lap) return [
-    [Flag,'Grid set. Advance a lap to start the race.','green'],
+    [Flag,'Grid set. Start the race when ready. Space pauses the clock.','green'],
     [Radio,`${s.player_team} on the grid · ${s.player_drivers.map(p=>p.driver_code+' P'+p.position).join(', ')}`,'orange'],
     [Info,'Dry race · Use two different slick compounds per car.','']
   ]
@@ -144,7 +152,7 @@ export function feedItems(s:State): Item[] {
       else items.push(event[e.type])
     }
   }
-  if(s.lap===1) items.unshift([Flag,'Lights out! '+s.cars[0].driver_code+' leads after the opening lap.','green'])
+  if(s.lap===1) items.unshift([Flag,s.cars[0].driver_code+' leads after the opening lap.','green'])
   if(s.track_status!=='GREEN') items.unshift([Flag,flags[s.track_status],'red'])
   if(s.finished) items.unshift([Trophy,s.cars[0].driver_code+' wins the British Grand Prix.','green'])
   if(!items.length) items.push([Activity,`${s.cars[0].driver_code} leads · ${s.player_drivers.map(p=>p.driver_code+' P'+p.position).join(', ')}`,''])

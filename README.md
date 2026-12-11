@@ -8,12 +8,12 @@ Vercel runs the pinned Python `f1sim2026.RaceEngine` from F1 Pitwall Lab. The br
 
 ## Try the first race
 
-1. On the grid, check NOR in P3 on Mediums and PIA in P6 on Softs. Click **Advance lap** or press Space. The header counts completed laps.
-2. With lap 1 complete, set Norris to **Push**. On Piastri's card select **Box this lap → Hard**. The orange call is queued. **Stay out** cancels it before you advance.
-3. Advance to lap 2. Check for **Stop complete**, Hards aged zero laps and one stop for Piastri. On lap 3 his tires should be one lap old. Norris stays on Push until you change the order.
-4. After lap 19, box Norris for Hards. Advance through lap 52 to see classification, then click **Restart race**. In the tested run Russell won, Norris finished seventh and Piastri eighth. These early stops demonstrate the controls and do not establish an optimal strategy.
+1. Select **1×**, **2×**, **4×** or **8×** and click **Start race**. The race runs continuously to the flag. Change speed at any time. Space starts, pauses or resumes the race. Switching tabs pauses it.
+2. The header shows the lap in progress. On lap 2, set Norris to **Push** and choose **Box this lap → Hard** for Piastri. The timer beside the progress bar shows how many real seconds remain at the selected speed. The pit menu also shows the deadline and a pause button.
+3. You can change either order until the line. **Stay out** cancels a queued stop. Choosing a tire confirms the order. Leaving the menu open at the deadline keeps the previous order. Check for **Stop complete** and Hards aged zero laps when lap 3 starts.
+4. During lap 20, box Norris for Hards. At the finish, check classification and click **Restart race**. In the tested run Russell won, Norris finished seventh and Piastri eighth. This sequence demonstrates the controls and does not establish an optimal strategy.
 
-Click **Interval** to switch between the car ahead and the leader. Tire badges show the compound initial and Age counts laps on that set. The tower's pace arrows show engine-reported Push, Balanced (dash) or Conserve. The cards show orders for the next lap. Push trades wear and mistake risk for speed. Conserve does the reverse. For a dry strategy use at least two different slick compounds per car to avoid a tire-rule disqualification. The engine checks legality at the finish.
+Click **Interval** to switch between the car ahead and the leader. Tire badges show the compound initial and Age counts laps on that set. The tower's pace arrows show engine-reported Push, Balanced (dash) or Conserve. The cards show current calls. Pace persists until changed. Pit calls apply once. Push trades wear and mistake risk for speed. Conserve does the reverse. For a dry strategy use at least two different slick compounds per car to avoid a tire-rule disqualification. The engine checks legality at the finish.
 
 ## Vercel
 
@@ -24,7 +24,9 @@ The [hosted game](https://f1game-xi.vercel.app/) should show all 22 drivers. If 
 ## Scope and engine behavior
 
 - Each tab keeps its race ID and confirmed order history in memory. Refresh or restart begins a new race with the same custom 22-car grid and seed 2026. Every request replays the orders in the real engine, up to 52 laps. This makes retries deterministic even when Vercel routes them to a different instance.
-- The engine supplies results, race control, timing, AI, compounds, tire age and available sets. The map spaces running cars by rank, with the leader nearest the line. It shows neither physical gaps nor live telemetry. The feed highlights selected events.
+- The engine supplies results, race control, timing, AI, compounds, tire age and available sets. The schematic moves equally spaced markers around the circuit using the lap clock and the last confirmed order. Movement illustrates elapsed time. The engine supplies no mid-lap telemetry. The feed highlights selected events.
+- Each lap runs for the change in the leader’s engine-reported cumulative race time, divided by the chosen speed. For example, a 96-second lap takes about 12 seconds at 8×. Changing speed preserves elapsed race time. The map timer shows simulated lap time and the deadline shows real seconds at the selected speed.
+- Vercel computes the pending lap with both current orders. A mid-lap edit requests a replacement result from the same confirmed history. Only the latest result enters the timing tower and history at the line. Late responses hold the race at the line, and connection errors pause for retry. Playback speed never enters the simulation. Because the engine steps by lap, the final pace choice applies to the whole lap. True changes within a sector would require upstream engine support.
 - The engine skips ordinary pit processing on the opening lap and on a red-flag standing restart. Calls are blocked then. The engine may retain the previous reported pace during a standing launch. Both selected pace orders are explicitly resent on every lap. Compound calls use the engine's fresh-first selection, which may return a used set. Special red-flag tire swaps are outside this milestone.
 - POST /api/races with an empty JSON object to start. For a snapshot, send the returned id, the completed lap count as lap and an array named history with one two-car order map per completed lap. Include driver_orders to advance once. A conflicting history length returns HTTP 409. Invalid orders return HTTP 422. The API accepts no client-provided engine state. Clients can replay different strategies independently from the same history.
 
@@ -43,7 +45,7 @@ npx playwright install chromium --only-shell
 npm run test:browser
 ```
 
-The Python tests check duplicate requests, validation and parity with an uninterrupted engine run. Playwright opens the hosted site and captures the two orders from each lap. A separate Python process runs those orders directly through the pinned engine. The test compares the grid, all 52 race states and the rendered classification, then checks restart. A second test exercises HTTP 404 and a lost pit confirmation. Set `RACE_TEST_URL` to target a different accessible Vercel deployment. Screenshots go under test-results/.
+The Python tests check duplicate requests, validation and parity with an uninterrupted engine run. Playwright advances the browser clock on the hosted site, checks all four speeds and pause, and captures the two accepted orders from each lap. A separate Python process runs those orders directly through the pinned engine. The test compares the grid, all 52 race states and the rendered classification, then checks restart. Additional tests exercise HTTP 404, a lost pit confirmation and a late call that crosses the deadline. Set `RACE_TEST_URL` to target a different accessible Vercel deployment. Screenshots go under test-results/.
 
 ## Credits
 

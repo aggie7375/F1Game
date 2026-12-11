@@ -62,40 +62,62 @@ export function mapMarkup() {
   return `<svg class="circuit" viewBox="0 0 840 470" role="img" aria-label="Silverstone running order, schematic spacing">${grounds}<g id="markers"></g></svg>`
 }
 
+// One evenly spaced slot per active car. The slots illustrate the lap clock,
+// never estimated position changes or gaps. Only the engine changes the order.
+let route:DOMPoint[] | undefined
 export function placeField(state:State) {
-  const path = document.querySelector<SVGPathElement>('#course')!
-  const cars = state.cars.filter(c => c.status !== 'DNF')
-  // Equal order slots, never infer distance or animate lap progress.
-  const slots = cars.map((_, i) => path.getPointAtLength(path.getTotalLength() * (1 - (i + .52)/cars.length)))
-  const labels: {x:number; y:number}[] = []
-  const nodes = cars.map((c, i) => {
-    const {x,y} = slots[i]
-    const color = colors[c.team]
-    const own = c.team === state.player_team
-    let tag = ''
-    if (own) {
-      const candidates = [[0,49],[0,-49],[67,0],[-67,0],[54,-43],[-54,43],[54,43],[-54,-43]]
-      const [dx,dy] = candidates.find(([a,b]) => {
-        const tx = x+a, ty = y+b
-        return tx>42 && tx<798 && ty>19 && ty<451 &&
-          slots.every(p => Math.abs(tx-p.x)>53 || Math.abs(ty-p.y)>32) &&
-          labels.every(p => Math.abs(tx-p.x)>85 || Math.abs(ty-p.y)>38)
-      }) ?? candidates[0]
-      labels.push({x:x+dx,y:y+dy})
-      tag = `<path d="M0 0L${dx} ${dy}" stroke="${color}" stroke-width="3"/>
-      <g transform="translate(${dx} ${dy})"><rect x="-34" y="-16" width="68" height="32" rx="5" fill="${color}" stroke="#12141b" stroke-width="2"/>
-        <text y="7" font-size="20" font-weight="900" fill="#101116">${c.driver_code}</text></g>`
-    }
-    return `<g transform="translate(${x} ${y})" text-anchor="middle"><title>P${c.position} · ${c.driver_code} · ${c.team}</title>
+  const path=document.querySelector<SVGPathElement>('#course')!
+  const length=path.getTotalLength()
+  const samples=route ??= Array.from({length:1200},(_,i)=>path.getPointAtLength(length*i/1200))
+  const cars=state.cars.filter(c=>c.status==='RUNNING')
+  const markers=document.querySelector('#markers')!
+  markers.innerHTML=cars.map(c=>{
+    const color=colors[c.team]
+    const own=c.team===state.player_team
+    const tag=own?`<path stroke="${color}" stroke-width="3"/>
+      <g><rect x="-34" y="-16" width="68" height="32" rx="5" fill="${color}" stroke="#12141b" stroke-width="2"/>
+      <text y="7" font-size="20" font-weight="900" fill="#101116">${c.driver_code}</text></g>`:''
+    return `<g text-anchor="middle"><title>P${c.position} · ${c.driver_code} · ${c.team}</title>
       ${tag}<circle r="${own?17:13.5}" fill="${color}" stroke="${own?'white':'#101218'}" stroke-width="${own?3:3.5}"/>
       <text y="5.7" fill="#06080d" font-weight="850" font-size="15">${c.position}</text></g>`
+  }).join('')
+  const nodes=Array.from(markers.children,el=>({
+    el,tag:el.querySelector('g'),line:el.querySelector('path'),offset:[0,49]
+  }))
+  const names=Array.from(document.querySelectorAll<SVGTextElement>('#landmarks text'),el=>{
+    const box=el.getBBox()
+    const center=new DOMPoint(box.x+box.width/2,box.y+box.height/2)
+    return {el, pos:center.matrixTransform(el.transform.baseVal.consolidate()?.matrix),width:box.width}
   })
-  document.querySelector('#markers')!.innerHTML = nodes.join('')
-  const markers = Array.from(document.querySelectorAll('#markers circle, #markers rect'),
-    node => node.getBoundingClientRect())
-  for(const landmark of document.querySelectorAll<SVGTextElement>('#landmarks text')){
-    const box = landmark.getBoundingClientRect()
-    if(markers.some(m => m.right+3>box.left && m.left-3<box.right &&
-      m.bottom+3>box.top && m.top-3<box.bottom)) landmark.style.visibility='hidden'
+  function move(progress:number){
+    const slots=cars.map((_,i)=>{
+      const t=((progress+1-i/cars.length)%1)*samples.length
+      const a=samples[Math.floor(t)], b=samples[(Math.floor(t)+1)%samples.length]
+      const f=t%1
+      return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f}
+    })
+    const labels:{x:number;y:number}[]=[]
+    nodes.forEach((node,i)=>{
+      const {x,y}=slots[i]
+      node.el.setAttribute('transform',`translate(${x} ${y})`)
+      if(!node.tag) return
+      const candidates=[node.offset,[0,49],[0,-49],[67,0],[-67,0],[54,-43],[-54,43],[54,43],[-54,-43]]
+      const [dx,dy]=node.offset=candidates.find(([a,b])=>{
+        const tx=x+a, ty=y+b
+        return tx>42 && tx<798 && ty>19 && ty<451 &&
+          slots.every(p=>Math.abs(tx-p.x)>53 || Math.abs(ty-p.y)>32) &&
+          labels.every(p=>Math.abs(tx-p.x)>85 || Math.abs(ty-p.y)>38)
+      }) ?? candidates[0]
+      labels.push({x:x+dx,y:y+dy})
+      node.tag.setAttribute('transform',`translate(${dx} ${dy})`)
+      node.line!.setAttribute('d',`M0 0L${dx} ${dy}`)
+    })
+    for(const {pos,width,el} of names){
+      const covered=labels.some(p=>Math.abs(p.x-pos.x)<width/2+40 && Math.abs(p.y-pos.y)<35)
+        || slots.some(p=>Math.abs(p.x-pos.x)<width/2+18 && Math.abs(p.y-pos.y)<25)
+      el.style.visibility=covered?'hidden':'visible'
+    }
   }
+  move(0)
+  return move
 }

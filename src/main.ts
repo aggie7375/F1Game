@@ -1,147 +1,200 @@
 import './style.css'
-import { type Order, type Session, type Compound, type Pace } from './types'
-import { advance, center, driver, feed, feedItems, header, pitMenu, tower } from './views'
+import type { Compound, Pace } from './types'
+import { center, driver, feed, feedItems, header, pitMenu, playbackControls, tower } from './views'
 import { placeField } from './circuit'
+import { fetchRace, Playback } from './playback'
 
 const game = document.querySelector('main')!
 const pit = document.querySelector('dialog')!
 const alert = document.querySelector<HTMLElement>('#alert')!
-let session: Session
-let orders: Record<string,Order> = {}
-let confirmed: Record<string,Order>[] = []
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+let race: Playback
 let history: {lap:number; items:ReturnType<typeof feedItems>}[] = []
 let gap = false
-let busy = false
-let lastAdvance = -Infinity
+let loading = false
+let frame = 0
+let moveField: ((progress:number)=>void) | undefined
+let lastPaint = 0
 
 function card(code:string) {
-  return driver(session,session.state.cars.find(c=>c.driver_code===code)!,orders[code])
+  return driver(race.session,race.session.state.cars.find(c=>c.driver_code===code)!,race.orders[code])
 }
+
 function render() {
-  const s = session.state
-  game.innerHTML = header(s)+`<div class="layout">
+  const s = race.session.state
+  game.innerHTML = header(s,race.phase==='grid')+`<div class="layout">
     ${tower(s,gap)}
     <div class="middle">${center(s)}${feed(history)}</div>
-    <div class="team">${Object.keys(orders).map(card).join('')}${advance(s.finished)}</div>
+    <div class="team">${Object.keys(race.orders).map(card).join('')}<div id="controls">${playbackControls(race.phase,race.speed)}</div></div>
   </div>`
-  if (!s.finished) placeField(s)
+  moveField = s.finished ? undefined : placeField(s)
+  paint()
 }
 
-function accept(next:Session, reset:boolean) {
-  const previous = reset ? [] : session.state.cars
-  session = next
-  if(reset) {
-    orders={}
-    confirmed=[]
-    gap=false
-    history=[]
-  } else {
-    // Only accepted laps enter the replay log. Snapshot before clearing pit calls.
-    confirmed.push(structuredClone(orders))
+function paint() {
+  if(race.phase==='finished') return
+  const running=race.phase==='running'
+  const remaining=Math.max(0, race.duration-race.elapsed)
+  const tenths=Math.floor((race.locked ? race.duration : race.elapsed)*10)
+  const time=Math.floor(tenths/600)+':'+(tenths%600/10).toFixed(1).padStart(4,'0')
+  const timer=game.querySelector('#lap-time')!
+  if(timer.textContent!==time) timer.textContent=time
+  const label = race.phase==='grid' ? 'Space to start' : race.locked ? 'Calls closed'
+    : race.duration ? 'Calls close in '+(Math.ceil(remaining*10/race.speed)/10).toFixed(1)+'s' : 'Timing…'
+  for(const el of document.querySelectorAll('.deadline')){
+    if(el.textContent!==label) el.textContent=label
+    el.classList.toggle('warn',!!race.duration && remaining/race.speed<3)
   }
-  const s = next.state
-  // Keep pace through standing starts even when the engine doesn't echo it.
-  for (const c of s.cars.filter(c=>c.team===s.player_team)) {
-    orders[c.driver_code] = {pace_mode: orders[c.driver_code]?.pace_mode ?? c.pace_mode, pit_this_lap:false}
+  const phase=game.querySelector('#phase')!
+  const name = {grid:'On grid',running:'Lap '+(race.session.state.lap+1),paused:'Paused',retry:'Offline'}[race.phase]
+  if(phase.textContent!==name) phase.textContent=name
+  if(pit.open) {
+    const toggle=pit.querySelector('.pit-toggle')!
+    const action=running?'Pause':'Resume'
+    if(toggle.textContent!==action) toggle.textContent=action
   }
-  history.unshift({lap:s.lap,items:feedItems(s)})
-  if(s.finished) gap=true
-  render()
-  if (previous.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    for (const row of document.querySelectorAll<HTMLElement>('.entry')) {
-      const from = previous.find(c=>c.driver_code===row.dataset.driver)!.position
-      const to = s.cars.find(c=>c.driver_code===row.dataset.driver)!.position
-      if (from===to) continue
-      const shift = Math.max(-3, Math.min(3, from-to))
-      row.animate([{transform:'translateY('+shift*100+'%)', opacity:.25},
-        {transform:'translateY(0)',opacity:1}], {duration:240, easing:'ease-out'})
+  game.querySelector<HTMLElement>('.rail div')!.style.transform='scaleX('+race.progress+')'
+  const s=race.session.state
+  game.querySelector<HTMLElement>('.progress')!.style.width=100*(s.lap+race.progress)/s.total_laps+'%'
+  if(!reduced.matches) moveField?.(race.progress)
+}
+
+function refreshControls() {
+  game.querySelector('#controls')!.innerHTML=playbackControls(race.phase,race.speed)
+  paint()
+}
+
+function advanceClock() {
+  const now=performance.now()
+  const previous=race.tick(now)
+  if(previous){
+    if(pit.open) pit.close()
+    const s=race.session.state
+    history.unshift({lap:s.lap,items:feedItems(s)})
+    if(s.finished) gap=true
+    render()
+    if(!reduced.matches){
+      for(const row of document.querySelectorAll<HTMLElement>('.entry')){
+        const from=previous.state.cars.find(c=>c.driver_code===row.dataset.driver)!.position
+        const to=s.cars.find(c=>c.driver_code===row.dataset.driver)!.position
+        if(from===to) continue
+        const shift=Math.max(-3,Math.min(3,from-to))
+        row.animate([{transform:'translateY('+shift*100+'%)',opacity:.25},
+          {transform:'translateY(0)',opacity:1}],{duration:240,easing:'ease-out'})
+      }
     }
+    return true
   }
+  if(race.locked && pit.open) pit.close()
+  if(now-lastPaint>=30) {
+    paint()
+    lastPaint=now
+  }
+  return false
 }
 
-async function step() {
-  if(busy || pit.open || performance.now()-lastAdvance<350) return
-  busy=true
-  lastAdvance=performance.now()
-  game.setAttribute('aria-busy','true')
+function animate() {
+  if(race.phase!=='running') return
+  advanceClock()
+  if(race.phase==='running') frame=requestAnimationFrame(animate)
+}
+
+function toggle() {
+  if(loading) return
+  if(!race || race.phase==='finished') return void reset()
+  cancelAnimationFrame(frame)
+  if(race.phase==='running') advanceClock()
+  if(race.session.state.finished) return
+  const start=race.phase==='grid'
   alert.textContent=''
-  const reset = !session || session.state.finished
-  const button = document.querySelector<HTMLButtonElement>('#advance')
-  if (button) button.disabled=true
+  race.toggle()
+  if(start){
+    history[0].items[0][1]='Lights out! Change pace while the clock runs.'
+    render()
+  } else refreshControls()
+  if(race.phase==='running') frame=requestAnimationFrame(animate)
+}
+
+async function reset() {
+  if(loading) return
+  loading=true
+  alert.textContent=''
   try {
-    const response = await fetch('/api/races',{
-      method:'POST', headers:{'Content-Type':'application/json'},
-      signal: AbortSignal.timeout(30000),
-      body: JSON.stringify(reset?{}:{
-        id:session.id, lap:session.state.lap, history:confirmed, driver_orders:orders
-      })
-    })
-    if (!response.headers.get('content-type')?.includes('application/json')) {
-      throw new Error(`Race API unavailable (HTTP ${response.status}). Check the Python function at /api/races.`)
-    }
-    const data = await response.json()
-    if (!response.ok) throw new Error(data.error || `Race API error (HTTP ${response.status}).`)
-    const expectedLap = reset ? 0 : session.state.lap+1
-    if (!data.id || (!reset && data.id!==session.id) || data.state?.lap!==expectedLap) {
-      throw new Error('Unexpected race response. Retry the lap.')
-    }
-    accept(data, reset)
-  } catch (error) {
-    alert.textContent = error instanceof TypeError || error instanceof DOMException
-      ? (session?'Race API unreachable. Your orders are still queued. Retry the lap.':'Race API unreachable. Check your connection and retry.')
-      : error instanceof Error ? error.message : 'Race request failed. Please retry.'
-    if(!session) game.innerHTML='<button id="advance">Retry</button>'
+    const grid=await fetchRace({})
+    if(!grid.id || grid.state?.lap!==0) throw new Error('Expected the starting grid. Please retry.')
+    race=new Playback(grid,message=>{
+      pit.close()
+      alert.textContent=message
+      refreshControls()
+    },paint)
+    history=[{lap:0,items:feedItems(grid.state)}]
+    gap=false
+    render()
+  } catch(error) {
+    alert.textContent=error instanceof Error?error.message:'Race API unavailable. Please retry.'
+    if(!race) game.innerHTML='<button id="playback">Retry</button>'
   } finally {
-    if(button) button.disabled=false
-    game.removeAttribute('aria-busy')
-    busy=false
+    loading=false
   }
+}
+
+function showCard(code:string) {
+  game.querySelector(`[data-car="${code}"]`)!.outerHTML=card(code)
 }
 
 game.addEventListener('click',e=>{
-  if(busy) return
-  const btn = (e.target as Element).closest('button')
+  if(loading) return
+  const btn=(e.target as Element).closest('button')
   if(!btn) return
-  if(btn.id==='advance') {
-    if(e.detail<2) void step()
+  if(btn.id==='playback') {
+    if(e.detail<2) toggle()
+    return
+  }
+  if(btn.dataset.speed){
+    advanceClock()
+    race.speed=Number(btn.dataset.speed)
+    refreshControls()
     return
   }
   if(btn.id==='gap'){
     gap=!gap
-    document.querySelector('.tower')!.outerHTML=tower(session.state,gap)
+    game.querySelector('.tower')!.outerHTML=tower(race.session.state,gap)
     return
   }
-  const panel=btn.closest<HTMLElement>('[data-car]')
-  if(!panel) return
-  const code=panel.dataset.car!
-  const order=orders[code]
+  const code=btn.closest<HTMLElement>('[data-car]')?.dataset.car
+  if(!code || advanceClock() || race.locked) return
+  const order=race.orders[code]
   if(btn.hasAttribute('data-box')){
     pit.dataset.code=code
-    pit.innerHTML=pitMenu(session.state,code)
+    pit.innerHTML=pitMenu(race.session.state,code)
     pit.showModal()
+    paint()
     return
   }
-  if(btn.dataset.pace) order.pace_mode=btn.dataset.pace as Pace
-  if(btn.hasAttribute('data-cancel')) orders[code]={pace_mode:order.pace_mode,pit_this_lap:false}
-  panel.outerHTML=card(code)
+  if(btn.dataset.pace) race.setOrder(code,{...order,pace_mode:btn.dataset.pace as Pace})
+  if(btn.hasAttribute('data-cancel')) race.setOrder(code,{pace_mode:order.pace_mode,pit_this_lap:false})
+  showCard(code)
 })
 
 pit.addEventListener('click',e=>{
   const btn=(e.target as Element).closest('button')
-  if(!btn) return
+  if(!btn || !pit.open) return
+  if(btn.classList.contains('pit-toggle')) return toggle()
   const code=pit.dataset.code!
-  if(btn.dataset.tire) {
-    orders[code].pit_this_lap=true
-    orders[code].next_compound=btn.dataset.tire as Compound
-    document.querySelector(`[data-car="${code}"]`)!.outerHTML=card(code)
+  if(btn.dataset.tire && !advanceClock() && !race.locked) {
+    race.setOrder(code,{...race.orders[code],pit_this_lap:true,next_compound:btn.dataset.tire as Compound})
+    showCard(code)
   }
   pit.close()
 })
 
 document.addEventListener('keydown',e=>{
-  if(e.code==='Space' && !session?.state.finished && !pit.open && !e.altKey && !e.ctrlKey && !e.metaKey){
+  if(e.code==='Space' && race && race.phase!=='finished' && !e.altKey && !e.ctrlKey && !e.metaKey){
     e.preventDefault()
-    if(!e.repeat && session) void step()
+    if(!e.repeat) toggle()
   }
 })
-void step()
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden && race?.phase==='running') toggle()
+})
+void reset()

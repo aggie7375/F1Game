@@ -22,10 +22,10 @@ button:disabled {cursor:default}
 button:focus-visible, .messages:focus-visible {outline:2px solid white;outline-offset:-3px}
 button:active:not(:disabled) {transform:translateY(1px)}
 .icon {width:1.24em;height:1.24em;flex-shrink:0;vertical-align:middle}
-h2,.brand,.status,.lap,.first,h1,.box,.queued button,#advance,.position,.columns,small,.hint span:first-child,.map .heading span {text-transform:uppercase}
+h2,.brand,.status,.lap,.first,h1,.box,.queued button,#playback,.position,.columns,small,.hint span:first-child,.map .heading span {text-transform:uppercase}
 small,.columns,.hint,.legend,.heading>span {font-size:var(--small);font-weight:680;color:var(--muted);letter-spacing:.065em}
 main {min-width:1080px}
-header,.brand,.venue,.weather,.lap,.status,.heading,h2,.legend,.legend>*,.message,.identity,.stats,.stats>div,.segments,.hint,.box,.queued,#advance,.queued button,.choice,.parked,#gap,.pace button {display:flex;align-items:center}
+header,.brand,.venue,.weather,.lap,.status,.heading,h2,.legend,.legend>*,.message,.identity,.stats,.stats>div,.segments,.hint,.box,.queued,#playback,.queued button,.choice,.parked,#gap,.pace button {display:flex;align-items:center}
 header {height:var(--head);padding:0 1.8vw;background:#12151b;border-bottom:1px solid var(--line);position:relative;gap:1.6vw}
 .brand {font:900 italic clamp(24px,2.04vw,40px) Barlow,sans-serif;letter-spacing:-.045em;gap:.65vw}
 .brand i {width:1.25em;height:.73em;background:linear-gradient(90deg,#a61c32 18%,transparent 18% 28%,#d72039 28% 53%,transparent 53% 63%,#ff3346 63%);transform:skew(-32deg);margin-right:.16em}
@@ -133,11 +133,10 @@ h1 {font:800 italic clamp(28px,2.38vw,52px)/1 var(--title)}
 .parked b {font-size:1.15em;color:white}
 .parked span {border-left:1px solid #3e424b;padding-left:.9em;margin-left:.4em}
 .points {color:#e0e4ec;font-weight:700}
-#advance {background:linear-gradient(115deg,#ff3942,#e3152b);border-radius:9px;gap:.42em;font:800 italic 1.66em var(--title);justify-content:center;letter-spacing:.025em;box-shadow:inset 0 1px 0 #ffffff45;position:relative}
-#advance:hover {filter:brightness(1.12)}
-#advance .icon {stroke-width:3}
-kbd {position:absolute;right:var(--pad);font:650 var(--small) 'Inter Variable';text-transform:none;letter-spacing:0;padding:.36em .57em;border-radius:4px;border:1px solid #ffffff65;background:#0001}
-[aria-busy] #advance {cursor:wait}
+#playback {background:linear-gradient(115deg,#ff3942,#e3152b);border-radius:9px;gap:.42em;font:800 italic 1.66em var(--title);justify-content:center;letter-spacing:.025em;box-shadow:inset 0 1px 0 #ffffff45;position:relative}
+#playback:hover {filter:brightness(1.12)}
+#playback .icon {stroke-width:3}
+
 dialog {background:#191d25;border:1px solid #363c4a;width:410px;border-radius:13px;padding:16px 24px 24px;box-shadow:0 18px 100px #000a}
 dialog::backdrop {background:#000a;backdrop-filter:blur(4px)}
 dialog .heading {padding:0}
@@ -173,5 +172,24 @@ dialog p {color:#c2c9d5;font-size:14px;line-height:1.5}
   @keyframes reveal {from{opacity:.62}to{opacity:1}}
 }
 main:not(:has(header)) {min-height:100dvh;display:grid;place-items:center}
-main > #advance {padding:.6em 2em}
-[aria-busy] #advance {filter:brightness(.76)}
+main > #playback {padding:.6em 2em}
+#controls,#controls > *, .transport > * {height:100%}
+#controls > #playback {width:100%}
+.transport {display:grid;grid-template-columns:42% 1fr;gap:.65vw}
+.transport #playback {font-size:1.42em}
+.transport #playback .icon {fill:currentColor;width:.95em;height:.95em}
+.speeds {display:flex;align-items:stretch;border-radius:9px;border:1px solid #303642;background:#151920;padding:4px;gap:2px}
+.speeds button {flex:1;border-radius:5px;font-weight:740;color:#b9c1d0;font-size:1.06em}
+.speeds button:hover {background:#282d38}
+.speeds button[aria-pressed=true] {background:#e9edf4;color:#111319}
+.lap-meter,.pit-clock {display:flex;align-items:center;justify-content:space-between;gap:1em}
+.lap-meter {position:relative;padding:0 var(--pad);height:clamp(37px,5vh,60px);background:#191d26;border-top:1px solid var(--line)}
+.lap-meter small {color:white;min-width:4.6em}
+.rail {flex:1;background:#323846;border-radius:2px;overflow:hidden}
+.rail div {height:5px;transform-origin:left;background:var(--orange)}
+.deadline {font-size:.95em;font-weight:690}
+.pit-clock {color:#f5cf96;background:#0f1319;border-radius:6px;padding:.6em 1em}
+.pit-toggle {font-weight:700;padding:.5em 1em;color:white;background:#343c4c;border-radius:5px}
+.pit-toggle:hover {background:#4b5362}
+#lap-time {font-weight:740;font-size:1.1em}
+.lap-meter .deadline {min-width:11em;text-align:right}
