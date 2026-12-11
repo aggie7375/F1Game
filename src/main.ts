@@ -1,7 +1,7 @@
 import './style.css'
 import type { Compound, Pace } from './types'
 import { center, driver, feed, feedItems, header, pitMenu, playbackControls, tower } from './views'
-import { LapMotion } from './motion'
+import { LapMotion, type Formation } from './motion'
 import { placeField, syncCard } from './circuit'
 import { fetchRace, Playback } from './playback'
 
@@ -22,7 +22,7 @@ function card(code:string) {
   return driver(race.session,race.session.state.cars.find(c=>c.driver_code===code)!,race.orders[code])
 }
 
-function render(incoming?:string[],finalStops=false) {
+function render(incoming?:Formation,finalStops=false) {
   const s = race.session.state
   game.innerHTML = header(s,race.phase==='grid')+`<div class="layout">
     ${tower(s,gap)}

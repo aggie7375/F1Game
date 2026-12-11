@@ -61,7 +61,7 @@ export function center(s:State,finalStops=false) {
   </section>` : `<section class="map panel">
     <div class="heading"><h2>${icon(MapPin)}Silverstone Circuit</h2><span>5.891 km <i>/</i> 18 turns</span></div>
     <div class="map-body">${mapMarkup()}</div>
-    <div class="legend"><b>McLaren</b><strong id="action"></strong><span title="Engine order with schematic pass and pit timing.">${icon(Info)} Schematic • No live telemetry</span></div>
+    <div class="legend"><b>McLaren</b><strong id="action"></strong><span title="Spacing follows engine intervals. Close cars spread for readability and long gaps compress. Pass and pit timing is schematic.">${icon(Info)} Schematic • No live telemetry</span></div>
     <div class="lap-meter"><small id="phase"></small><b id="lap-time" title="Elapsed lap time at the selected speed"></b><div class="rail"><div></div></div><span class="deadline"></span></div>
   </section>`
 }

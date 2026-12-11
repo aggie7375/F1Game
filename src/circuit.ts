@@ -72,7 +72,7 @@ const grounds = `
 </g>`
 
 export function mapMarkup() {
-  return `<svg class="circuit" viewBox="0 0 840 470" role="img" aria-label="Silverstone running order, schematic spacing">${grounds}<g id="markers"></g></svg>`
+  return `<svg class="circuit" viewBox="0 0 840 470" role="img" aria-label="Silverstone running order, schematic spacing by engine interval">${grounds}<g id="markers"></g></svg>`
 }
 
 function sample(path:SVGPathElement,count:number) {
@@ -138,19 +138,32 @@ export function placeField(state:State, motion:LapMotion, staticView:boolean) {
   function move(progress:number){
     const frames=motion.frame(progress)
     const inLane=frames.filter(f=>f.phase)
-    // Stagger the main queue when the safety car bunches it beside the pits.
+    // Separate close markers across the track without changing their gaps.
     const road=frames.filter(f=>f.lane===undefined)
     const slots=frames.map(f=>{
       if(f.lane!==undefined) return pitPoint(f.lane)
-      let side=f.side
-      if(inLane.length){
-        const i=road.indexOf(f)
-        const gap=Math.min((road[i-1]?.distance??Infinity)-f.distance,f.distance-(road[i+1]?.distance??-Infinity))
-        const spread=Math.min(1,Math.max(0,(.016-gap)/.009))
-        side+=spread*(i%2?13:-13)
-      }
+      const i=road.indexOf(f)
+      const gap=Math.min((road[i-1]?.distance??Infinity)-f.distance,f.distance-(road[i+1]?.distance??-Infinity))
+      const spread=Math.min(1,Math.max(0,(.016-gap)/.006))
+      // A passing car already moves sideways. Fade the stagger before the ranks swap.
+      const side=f.side+spread*(i%2?1:-1)*Math.max(0,13-Math.abs(f.side))
       return trackPoint((entry+f.distance)%1,side)
     })
+    // Opposite sides of a hairpin can be close on screen even when the cars
+    // are far apart on the lap. Nudge overlapping icons, keeping pit boxes fixed.
+    const radii=frames.map(f=>team.has(f.code)?18:15)
+    for(let pass=0;pass<3;pass++){
+      for(let i=0;i<slots.length;i++) for(let j=0;j<i;j++){
+        const a=slots[i], b=slots[j]
+        const dx=a.x-b.x, dy=a.y-b.y
+        const distance=Math.hypot(dx,dy)
+        const overlap=radii[i]+radii[j]-distance
+        if(overlap<=0) continue
+        const shift=overlap/(2*Math.max(8,distance))
+        if(!frames[i].phase){a.x+=dx*shift; a.y+=dy*shift}
+        if(!frames[j].phase){b.x-=dx*shift; b.y-=dy*shift}
+      }
+    }
     const labels:{x:number;y:number}[]=[]
     const pass=frames.find(f=>f.pass && (team.has(f.pass.back)||team.has(f.pass.front)))?.pass
       ?? frames.find(f=>f.pass)?.pass

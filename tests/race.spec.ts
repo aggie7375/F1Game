@@ -117,7 +117,7 @@ test('continuous Silverstone through classification and restart', async ({page,r
         await elapse(page,ms)
         elapsed+=ms*8
       }
-      await at(.19)
+      await at(.115)
       await expect(marker).toHaveAttribute('data-phase','in')
       await at(.30)
       await expect(marker).toHaveAttribute('data-phase','box')
@@ -127,13 +127,24 @@ test('continuous Silverstone through classification and restart', async ({page,r
       await page.screenshot({path:info.outputPath('pit.png')})
       await at(.40)
       expect(await marker.getAttribute('transform')).toBe(box)
-      await at(.52)
+      await at(.485)
       await expect(marker).toHaveAttribute('data-phase','out')
-      await at(.56)
+      await at(.52)
       await expect(marker).toHaveAttribute('data-phase','track')
       await expect(marker.locator('.rank')).toHaveText(String(hostedStates[2].cars.find(c=>c.driver_code==='PIA')!.position))
       await expect(pia).toContainText('Stop complete')
       await expect(page.locator('.feed')).toContainText('PIA · Pit stop complete → Hard')
+      // The last three cars are separated by roughly 0.6 s and 10 s.
+      // Check their actual SVG centers, including the collision handling.
+      const tail=hostedStates[2].cars.slice(-3)
+      expect(tail[1].interval_to_ahead_s).toBeLessThan(1)
+      expect(tail[2].interval_to_ahead_s).toBeGreaterThan(9)
+      const separation=await page.evaluate(codes=>{
+        const [a,b,c]=codes.map(code=>document.querySelector<SVGGElement>(
+          `#markers [data-code="${code}"]`)!.transform.baseVal.getItem(0).matrix)
+        return Math.hypot(b.e-c.e,b.f-c.f)/Math.hypot(a.e-b.e,a.f-b.f)
+      },tail.map(c=>c.driver_code))
+      expect(separation).toBeGreaterThan(2)
       await page.screenshot({path:info.outputPath('exit.png')})
     }
     // No lap button, just let the game cross the timing line at 8x.

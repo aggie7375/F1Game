@@ -14,6 +14,32 @@ function engineRun(lastStop=false):State[]{
   }))
 }
 
+test('intervals open and close smoothly even when positions stay the same',()=>{
+  const state=engineRun()[1]
+  const formation=(intervals:number[])=>({...state,events_last_lap:[],
+    cars:state.cars.slice(0,intervals.length).map((c,i)=>({...c,interval_to_ahead_s:intervals[i]}))})
+  const first=new LapMotion(formation([0,.6,4]))
+  const [a,b,c]=first.frame(1)
+  const close=a.distance-b.distance, wide=b.distance-c.distance
+  expect(close).toBeGreaterThan(0)
+  expect(wide).toBeGreaterThan(3*close)
+  const next=new LapMotion(formation([0,4,.6]),first.outgoing)
+  const gaps=(t:number)=>{
+    const [x,y,z]=next.frame(t)
+    return [x.distance-y.distance,y.distance-z.distance]
+  }
+  expect(gaps(0)[0]).toBeCloseTo(close,8)
+  expect(gaps(.1)[0]).toBeGreaterThan(close)
+  expect(gaps(.1)[0]).toBeLessThan(wide)
+  expect(gaps(.5)[0]).toBeCloseTo(wide,8)
+  expect(gaps(.5)[1]).toBeCloseTo(close,8)
+  // More than one lap of intervals must still give distinct, ordered gaps.
+  const spread=new LapMotion(formation([0,.6,4,10,40,90])).frame(.5)
+  const projected=spread.slice(1).map((f,i)=>spread[i].distance-f.distance)
+  expect(spread[0].distance-spread.at(-1)!.distance).toBeLessThan(1)
+  for(let i=1;i<projected.length;i++) expect(projected[i]).toBeGreaterThan(projected[i-1])
+})
+
 test('every reported pass crosses side by side and each stop rejoins in engine order',()=>{
   const states=engineRun()
   let previous:LapMotion|undefined
@@ -59,7 +85,7 @@ test('every reported pass crosses side by side and each stop rejoins in engine o
 
 test('last lap stop has a complete lane path before classification',()=>{
   const states=engineRun(true)
-  const plan=new LapMotion(states[52],states[51].cars.filter(c=>c.status==='RUNNING').map(c=>c.driver_code))
+  const plan=new LapMotion(states[52],new LapMotion(states[51]).outgoing)
   const stop=states[52].cars.find(c=>c.driver_code==='PIA')!
   expect(stop.pit_laps).toContain(52)
   const marker=plan.frame(plan.lastExit+.001).find(f=>f.code==='PIA')!

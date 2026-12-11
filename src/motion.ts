@@ -1,11 +1,46 @@
-import type { State } from './types'
+import type { Car, State } from './types'
 
 // Distances in schematic laps, measured from pit entry. All time within a lap
 // is illustrative. The only inputs to the choreography are engine snapshots.
-const pitch = .019
 export const entry = .905
 export const bypass = .151
 const smooth = (x:number) => x*x*(3-2*x)
+
+export type Formation = {order:string[], offsets:number[]}
+
+// Offsets trail the leader in fractions of a lap. Keep a marker-sized floor
+// for close battles. Only compress long intervals when the field would wrap
+// into the pit merge and pass windows. One scale applies to the entire field.
+function timingOffsets(cars:Car[]) {
+  const seconds=cars[0]?.last_lap_time_s
+  if(!seconds) return cars.map((_,i)=>i*.019) // starting grid
+  const gaps=cars.map((car,i)=>{
+    if(!i) return 0
+    const delta=car.interval_to_ahead_s ??
+      (car.cumulative_time_s-cars[i-1].cumulative_time_s)
+    return Math.max(0,delta)/seconds
+  })
+  function project(scale:number){
+    let total=0
+    return gaps.map((gap,i)=>{
+      if(!i) return 0
+      const space=scale ? Math.log1p(scale*gap)/scale : gap
+      return total+=Math.hypot(.0085,space)
+    })
+  }
+  // Leave enough track after pit exit to animate passes before the line.
+  const maxSpan=.62
+  const natural=project(0)
+  if((natural.at(-1)??0)<=maxSpan) return natural
+  let low=0, high=1
+  while(project(high).at(-1)!>maxSpan) high*=2
+  for(let i=0;i<16;i++){
+    const scale=(low+high)/2
+    if(project(scale).at(-1)!>maxSpan) low=scale
+    else high=scale
+  }
+  return project(high)
+}
 
 type Pass = {front:string, back:string, reported:boolean}
 type Round = {order:string[], pairs:Pass[]}
@@ -83,30 +118,65 @@ export class LapMotion {
   private moves:Round[]=[]
   private buffered?:State
   private originTime=0
-  private incoming:string[]
+  private incoming:Formation
+  private offsets:number[]
+  private settle:number
   private interval=.12
   private signature=''
 
-  constructor(state:State,incoming?:string[]){
-    this.cars=state.cars.filter(c=>c.status==='RUNNING' || (state.finished && c.status!=='DNF')).map(c=>c.driver_code)
-    this.incoming=incoming ?? this.cars
+  constructor(state:State,incoming?:Formation){
+    const running=state.cars.filter(c=>c.status==='RUNNING' || (state.finished && c.status!=='DNF'))
+    this.cars=running.map(c=>c.driver_code)
+    this.offsets=timingOffsets(running)
+    this.incoming=incoming ?? {order:this.cars,offsets:this.offsets}
     this.origin=this.cars
     this.stops=pitCodes(state)
     // Everybody traverses the same two gates. Stagger arrivals in the incoming
     // order and departures in engine order. Even a safety-car gain needs room
     // for a stationary stop, so stretch the approach for the whole field.
-    const gains=this.cars.map((c,i)=>this.incoming.indexOf(c)-i)
-    this.delay=Math.max(bypass,Math.max(0,...gains)*pitch+.108)
-    const clear=this.delay+Math.max(0,this.cars.length-1)*pitch
-    this.merge=this.stops.length>0 || gains.some(n=>n!==0)
+    this.merge=this.stops.length>0 || this.cars.some((c,i)=>this.incoming.order[i]!==c)
+    const gains=this.cars.map((c,i)=>this.arrival(c)-this.offsets[i])
+    this.delay=this.merge ? Math.max(bypass,Math.max(0,...gains)+.108) : bypass
+    const clear=this.delay+(this.offsets.at(-1)??0)
+    // Smoothly open or close gaps without reversing a car at the timing line.
+    this.settle=Math.max(.22,-1.6*Math.min(0,...gains))
     this.start=this.merge ? clear/(1+this.delay-bypass)+.012 : state.lap===0 ? .025 : .095
   }
 
-  get lastExit() {
-    return Math.max(0,...this.stops.map(c=>this.delay+this.cars.indexOf(c)*pitch))/(1+this.delay-bypass)
+  private arrival(code:string) {
+    return this.incoming.offsets[this.incoming.order.indexOf(code)]
   }
 
-  get outgoing() {return this.moves.at(-1)?.order ?? this.origin}
+  get lastExit() {
+    return Math.max(0,...this.stops.map(c=>this.delay+this.offsets[this.cars.indexOf(c)]))/(1+this.delay-bypass)
+  }
+
+  get outgoing():Formation {
+    return {order:this.moves.at(-1)?.order ?? this.origin,offsets:this.offsets}
+  }
+
+  // Smoothstep peaks at 1.5 times the average speed. A wide pass needs
+  // enough time for the defender to drop back without travelling backwards.
+  // Leave any unscheduled changes for the next confirmed merge.
+  private fitMoves(room:number, fixedInterval?:number) {
+    let minimum=.036
+    for(const [i,move] of this.moves.entries()){
+      let required=minimum
+      for(const pair of move.pairs){
+        const slot=move.order.indexOf(pair.back)
+        const gap=this.offsets[slot+1]-this.offsets[slot]
+        required=Math.max(required,1.5*gap/(1+this.delay-bypass))
+      }
+      if(required>(fixedInterval ?? Infinity) || (fixedInterval ?? required)*(i+1)>room+1e-8){
+        this.moves.length=i
+        break
+      }
+      minimum=required
+    }
+    if(!fixedInterval && this.moves.length){
+      this.interval=Math.min(Math.max(.145,minimum),room/this.moves.length)
+    }
+  }
 
   // An edited call can change the forecast. Keep a pass already in progress
   // intact and rebuild only the remaining choreography from its endpoint.
@@ -114,6 +184,11 @@ export class LapMotion {
     if(this.buffered===result) return
     const previous=this.buffered
     this.buffered=result
+    // Release the untimed grid into the first engine-provided intervals.
+    if(!previous && result.lap===1 && result.cars.length===this.cars.length){
+      this.offsets=timingOffsets(result.cars)
+      this.settle=.75
+    }
     const signature=JSON.stringify([result.cars.map(c=>c.driver_code),pitCodes(result),
       result.events_last_lap.filter(e=>e.type==='OVERTAKE').map(e=>[e.attacker,e.defender])])
     if(this.signature===signature) return
@@ -125,17 +200,15 @@ export class LapMotion {
       this.originTime+=index*this.interval
       this.moves=[active,...rounds(active.order,result)]
       // A late replan may need to finish sorting at the merge gate.
-      this.moves=this.moves.slice(0,Math.max(1,Math.floor((1-this.originTime)/this.interval)))
+      this.fitMoves(1-this.originTime,this.interval)
       return
     }
-    if(previous && index>=this.moves.length) this.origin=this.outgoing
+    if(previous && index>=this.moves.length) this.origin=this.outgoing.order
     this.originTime=Math.max(this.start, previous?progress:0)
     this.moves=rounds(this.origin,result)
     const room=.965-this.originTime
     if(result.lap!==1) this.moves=spaceBattles(this.origin,this.moves,room)
-    this.moves=this.moves.slice(0,Math.max(0,Math.floor(room/.036)))
-    this.interval=Math.min(.145,room/Math.max(1,this.moves.length))
-    if(this.interval<=0) this.interval=.1
+    this.fitMoves(room)
     if(result.lap!==1 && this.moves.length){
       this.originTime+=Math.max(0,room-this.moves.length*this.interval)*.46
     }
@@ -148,9 +221,12 @@ export class LapMotion {
     const active=this.moves[step]
     const before=step<=0?this.origin:this.moves[Math.min(this.moves.length,step)-1]?.order ?? this.origin
     const fraction=index-step
+    const blend=smooth(Math.min(1,progress/this.settle))
+    const offsets=this.merge || blend===1 ? this.offsets : this.offsets.map((end,i)=>
+      this.incoming.offsets[i]*(1-blend)+end*blend)
     const frames:Frame[]=this.cars.map((code,i)=>{
-      const enter=this.incoming.indexOf(code)*pitch
-      const exit=this.delay+i*pitch
+      const enter=this.arrival(code)
+      const exit=this.delay+this.offsets[i]
       const frame:Frame={code,distance:travel-enter,side:0,rank:i+1}
       // Continue the previous lap's stop through the timing line. Only a
       // committed PIT_STOP can enter the lane, never a tentative box order.
@@ -171,18 +247,19 @@ export class LapMotion {
         frame.distance=q*bypass
         return frame
       }
-      let slot=i
+      let offset=offsets[i]
       if(progress>=this.start){
-        slot=before.indexOf(code)
+        const slot=before.indexOf(code)
+        offset=offsets[slot]
         const pair=active?.pairs.find(p=>p.front===code || p.back===code)
         if(pair){
           const attack=pair.back===code
-          slot+=(attack?-1:1)*smooth(fraction)
+          offset+=(offsets[slot+(attack?-1:1)]-offset)*smooth(fraction)
           frame.side=(attack?1:-1)*18*Math.sin(Math.PI*fraction)
           if(pair.reported) frame.pass=pair
         }
       }
-      frame.distance=travel-this.delay+bypass-slot*pitch
+      frame.distance=travel-this.delay+bypass-offset
       return frame
     })
     frames.sort((a,b)=>b.distance-a.distance)
